@@ -76,7 +76,13 @@ class _BookingFlowScreenState extends ConsumerState<BookingFlowScreen> {
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           ),
         );
-        if (context.mounted) context.pop(bookingData);
+        if (context.mounted) {
+          if (context.canPop()) {
+            context.pop(bookingData);
+          } else {
+            context.go('/home');
+          }
+        }
       } catch (e) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(

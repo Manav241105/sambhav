@@ -45,8 +45,8 @@ class VehicleDataGenerator:
         coolant = random.uniform(*scenario_ranges["coolant_temp_c"])
         oil_pressure = random.uniform(*scenario_ranges["oil_pressure_bar"])
         
-        # Base odometer on vehicle ID
-        vehicle_num = int(vehicle_id.replace("VEH", "").replace("VEH-", ""))
+        # Base odometer on vehicle ID safely
+        vehicle_num = int("".join(filter(str.isdigit, vehicle_id)) or "0")
         base_odo = 50000 + (vehicle_num * 10000)
         odometer = base_odo + random.randint(0, 20000)
         
@@ -111,16 +111,23 @@ class VehicleDataGenerator:
     def generate_vehicle_master(self, vehicle_id: str) -> Dict:
         """Generate vehicle master data"""
         
-        vehicles = [
-            {"make": "Toyota", "model": "Camry", "year": 2020},
-            {"make": "Honda", "model": "Accord", "year": 2019},
-            {"make": "Ford", "model": "F-150", "year": 2021},
-            {"make": "Tesla", "model": "Model 3", "year": 2022},
-            {"make": "BMW", "model": "X5", "year": 2020}
-        ]
-        
-        vehicle_num = int(vehicle_id.replace("VEH", "").replace("VEH-", "")) % len(vehicles)
-        vehicle_data = vehicles[vehicle_num]
+        if vehicle_id == "VIN123XYZ":
+            vehicle_data = {"make": "Mahindra", "model": "Scorpio N Z8", "year": 2023}
+        elif vehicle_id == "V-990-AB":
+            vehicle_data = {"make": "Mahindra", "model": "XUV700 AX7L", "year": 2023}
+        elif vehicle_id == "EV-100-XYZ":
+            vehicle_data = {"make": "Mahindra", "model": "Thar LXT 4WD", "year": 2023}
+        else:
+            vehicles = [
+                {"make": "Toyota", "model": "Camry", "year": 2020},
+                {"make": "Honda", "model": "Accord", "year": 2019},
+                {"make": "Ford", "model": "F-150", "year": 2021},
+                {"make": "Tesla", "model": "Model 3", "year": 2022},
+                {"make": "BMW", "model": "X5", "year": 2020}
+            ]
+            
+            vehicle_num = int("".join(filter(str.isdigit, vehicle_id)) or "0") % len(vehicles)
+            vehicle_data = vehicles[vehicle_num]
         
         return {
             "vehicle_id": vehicle_id,
@@ -176,7 +183,7 @@ class VehicleDataGenerator:
             "David Wilson"
         ]
         
-        customer_num = int(customer_id.replace("CUST", "")) % len(names)
+        customer_num = int("".join(filter(str.isdigit, customer_id)) or "0") % len(names)
         
         return {
             "customer_id": customer_id,
@@ -247,7 +254,7 @@ class VehicleDataGenerator:
             "critical": {"brake": 0.12, "batt": 0.04,  "cool": 0.6,  "oil": 0.03},
         }.get(scenario, {"brake": 0.01, "batt": 0.005, "cool": 0.1, "oil": 0.005})
 
-        vehicle_num = int(vehicle_id.replace("VEH", "").replace("VEH-", ""))
+        vehicle_num = int("".join(filter(str.isdigit, vehicle_id)) or "0")
         base_odo = 50000 + (vehicle_num * 10000)
 
         history: List[Dict] = []

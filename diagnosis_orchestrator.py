@@ -158,7 +158,7 @@ class DiagnosisOrchestrator:
         # Push a dedicated WS event
         app_state._broadcast(DashboardEvent.make(
             "DIAGNOSIS_UPDATED",
-            {"vehicle_id": vehicle_id, "severity": sev},
+            {"vehicle_id": vehicle_id, "severity": sev, "predicted_component": merged_diagnosis.get("predicted_component")},
         ))
 
         # Fire alert if critical/high

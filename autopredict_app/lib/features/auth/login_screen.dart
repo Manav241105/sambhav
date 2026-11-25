@@ -1,20 +1,31 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/providers/chat_provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/colors.dart';
 import '../../core/theme/typography.dart';
+import '../../core/services/api_service.dart';
 
-class LoginScreen extends StatefulWidget {
+class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
   @override
-  State<LoginScreen> createState() => _LoginScreenState();
+  ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends State<LoginScreen> {
+class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _phone = TextEditingController();
   final _otp   = TextEditingController();
   bool _otpSent = false;
   bool _loading = false;
+
+  // Phone → vehicle_id mapping (source of truth is the server).
+  // This static map is only used as a fallback if the API is unreachable.
+  static const _phoneMap = {
+    '9819579171': 'VIN123XYZ',  // Hitansh
+    '9145671250': 'V-990-AB',   // Manav
+    '7718095569': 'EV-100-XYZ', // Akshat
+  };
 
   Future<void> _sendOtp() async {
     setState(() => _loading = true);
@@ -24,8 +35,39 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _verify() async {
     setState(() => _loading = true);
-    await Future.delayed(const Duration(seconds: 1));
-    if (mounted) context.go('/home');
+
+    final phone = _phone.text.trim();
+    final targetVehicleId = _phoneMap[phone] ?? 'VIN123XYZ';
+
+    // Fetch the full vehicle+user profile list from backend
+    final vehicles = await ApiService().getVehicleList();
+    final profile = vehicles.firstWhere(
+      (v) => v['vehicle_id'] == targetVehicleId,
+      orElse: () => vehicles.isNotEmpty ? vehicles.first : {
+        'vehicle_id': 'VIN123XYZ',
+        'make': 'Mahindra', 'model': 'Scorpio N Z8', 'year': 2023,
+        'vin': 'MH01CT3808', 'number_plate': 'MH 01 CT 3808',
+        'customer_username': 'Guest', 'customer_email': 'guest@autopredict.ai',
+      },
+    );
+
+    // Populate all static fields from the DB profile
+    ApiService.activeVehicleId   = profile['vehicle_id']        ?? 'VIN123XYZ';
+    ApiService.activeUserName    = profile['customer_username']  ?? 'Guest';
+    ApiService.activeUserEmail   = profile['customer_email']     ?? '';
+    ApiService.activeNumberPlate = profile['number_plate']       ?? '';
+    final make  = profile['make']  ?? 'Mahindra';
+    final model = profile['model'] ?? 'Scorpio N Z8';
+    final plate = profile['number_plate'] ?? '';
+    ApiService.activeVehicleDesc = '$make $model ($plate)';
+
+    if (mounted) {
+      ref.read(chatProvider.notifier).loadUserHistory();
+      // Auto-trigger simulation with a random component (no component argument
+      // means the server picks at random from battery/brake_pads/coolant/engine)
+      ApiService().simulateDegradation(component: '');
+      context.go('/home');
+    }
   }
 
   @override
@@ -47,7 +89,7 @@ class _LoginScreenState extends State<LoginScreen> {
               const SizedBox(height: 48),
 
               // Phone field
-              _Field(controller: _phone, hint: 'Phone number', type: TextInputType.phone),
+              _Field(controller: _phone, hint: 'Mobile number (e.g. 9819579171)', type: TextInputType.phone),
               const SizedBox(height: 16),
 
               // OTP field

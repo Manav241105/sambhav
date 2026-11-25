@@ -1,11 +1,13 @@
 import 'dart:math';
 
 import '../models/vehicle_data.dart';
+import 'api_service.dart';
 
 /// Simulates realistic OBD-II telemetry as a continuous Stream.
 /// Mimics real driving patterns: idle → accelerate → cruise → decelerate.
 class OBDSimulator {
   static final _rng = Random();
+  static Map<String, dynamic>? backendTelematics;
 
   // Drive state
   double _speed = 0;
@@ -23,6 +25,14 @@ class OBDSimulator {
   int _phaseCounter = 0;
 
   Stream<VehicleData> stream({Duration interval = const Duration(milliseconds: 800)}) async* {
+    // Attempt an initial fetch so hot-reloads retain the broken engine state
+    try {
+      final initialData = await ApiService().getVehicle(ApiService.activeVehicleId);
+      if (initialData['telematics'] != null) {
+        OBDSimulator.backendTelematics = initialData['telematics'];
+      }
+    } catch (_) {}
+
     while (true) {
       await Future.delayed(interval);
       yield _tick();
@@ -70,6 +80,16 @@ class OBDSimulator {
     // Rolling avg speed
     _speedAccumulator += _speed;
     _tickCount++;
+
+    // Override with Live Websocket Payload if degrading
+    if (backendTelematics != null) {
+      final bt = backendTelematics!;
+      if (bt['battery_voltage_v'] != null) _voltage = (bt['battery_voltage_v'] as num).toDouble();
+      if (bt['coolant_temp_c'] != null) _coolant = (bt['coolant_temp_c'] as num).toDouble();
+      if (bt['brake_pad_mm'] != null) {
+         // Optionally track brakes here if added to properties
+      }
+    }
 
     return VehicleData(
       speedMph: double.parse(_speed.toStringAsFixed(1)),

@@ -10,6 +10,11 @@ import asyncio
 from datetime import datetime
 from typing import Dict, List, Optional, Any, Set
 from dataclasses import dataclass, field
+import json
+import os
+import redis.asyncio as redis
+
+REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -64,6 +69,20 @@ class AppState:
         # Metadata
         self._initialized_at = datetime.now().isoformat()
         self._workflow_count = 0
+        
+        # Redis Support
+        self.redis_client = None
+        self._redis_task = asyncio.create_task(self._init_redis())
+
+    async def _init_redis(self):
+        try:
+            r = redis.from_url(REDIS_URL)
+            await r.ping()
+            self.redis_client = r
+            print("[Redis] Successfully connected to Message Broker for Live Simulation")
+        except Exception:
+            print("[Redis] Offline. Falling back to in-memory queues (start docker-compose for Redis streaming).")
+            self.redis_client = None
 
     # ── Vehicle helpers ───────────────────────────────────────────────────────
 
@@ -181,11 +200,19 @@ class AppState:
 
     def _broadcast(self, event: Dict):
         """Non-blocking broadcast to all connected dashboard WS clients."""
+        # 1. Memory fallback broadcast
         for q in list(self._ws_clients):
             try:
                 q.put_nowait(event)
             except asyncio.QueueFull:
                 pass  # drop if client is slow
+                
+        # 2. Redis Pub/Sub broadcast
+        if self.redis_client:
+            asyncio.create_task(self.redis_client.publish(
+                "autopredict_events", 
+                json.dumps(event)
+            ))
 
     # ── Serialisation helpers ─────────────────────────────────────────────────
 

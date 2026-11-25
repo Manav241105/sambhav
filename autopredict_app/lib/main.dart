@@ -15,8 +15,12 @@ import 'features/bookings/booking_flow_screen.dart';
 import 'features/notifications/notifications_screen.dart';
 import 'features/profile/profile_screen.dart';
 import 'features/service_chat/service_chat_screen.dart';
+import 'core/services/web_socket_service.dart';
+
+final rootNavigatorKey = GlobalKey<NavigatorState>();
 
 final _router = GoRouter(
+  navigatorKey: rootNavigatorKey,
   initialLocation: '/',
   routes: [
     GoRoute(path: '/',         builder: (_, __) => const SplashScreen()),

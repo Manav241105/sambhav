@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/colors.dart';
 import '../../core/providers/vehicle_provider.dart';
+import '../../core/providers/chat_provider.dart';
 import '../../shared/widgets/stat_card.dart';
 import '../../shared/widgets/speedometer_gauge.dart';
 import '../../shared/widgets/vehicle_pod.dart';
@@ -14,6 +15,9 @@ import '../parking/parking_screen.dart';
 import '../bookings/bookings_screen.dart';
 import '../chat/chat_screen.dart';
 import 'settings_tab.dart';
+import '../../core/services/api_service.dart';
+import '../../core/services/web_socket_service.dart';
+import '../../core/services/obd_simulator.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -24,6 +28,60 @@ class HomeScreen extends ConsumerStatefulWidget {
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   Widget build(BuildContext context) {
+    // Scaffold-local WebSocket Listener for AI Simulation Alerts
+    ref.listen(webSocketProvider, (previous, next) {
+      final data = next.value;
+      if (data != null) {
+        if (data['type'] == 'VEHICLE_UPDATED') {
+          OBDSimulator.backendTelematics = data['payload']['telematics'];
+        }
+        else if (data['type'] == 'DIAGNOSIS_UPDATED') {
+          final payload = data['payload'] ?? {};
+          final sev = payload['severity'];
+          
+          if (sev == 'CRITICAL' || sev == 'HIGH') {
+          // Trigger the home screen banner to unhide
+          ref.read(activeAlertProvider.notifier).state = true;
+          ref.read(alertComponentProvider.notifier).state = payload['predicted_component'] ?? 'Critical System';
+          
+          showDialog(
+            context: context,
+            barrierDismissible: false,
+            builder: (ctx) => AlertDialog(
+              backgroundColor: const Color(0xFF1E1E24),
+              title: const Row(
+                children: [
+                  Icon(Icons.warning_amber_rounded, color: Colors.redAccent, size: 28),
+                  SizedBox(width: 8),
+                  Text('AI Alert: CRITICAL', style: TextStyle(color: Colors.white, fontSize: 18)),
+                ],
+              ),
+              content: Text(
+                'The AI Diagnostic Agent has detected an imminent failure in your ${payload['predicted_component'] ?? 'vehicle'}. Please stop driving and book a service appointment urgently.',
+                style: const TextStyle(color: Colors.white70),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Dismiss', style: TextStyle(color: Colors.white54)),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    ref.read(homeNavIndexProvider.notifier).state = 4;
+                    ref.read(chatProvider.notifier).pushAIWarning(payload['predicted_component'] ?? 'Critical System');
+                  },
+                  child: const Text('Chat to Book Now', style: TextStyle(color: Colors.white)),
+                ),
+              ],
+            ),
+          );
+        }
+      }
+      }
+    });
+
     final navIndex = ref.watch(homeNavIndexProvider);
     final colors = context.appColors;
     return Scaffold(
@@ -101,45 +159,33 @@ class _DashboardLayout extends ConsumerWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Dashboard',
-                              style: GoogleFonts.inter(
-                                  fontSize: 20, fontWeight: FontWeight.w700, color: colors.textPrimary)),
-                          Text(v == null ? 'Connecting…' : 'Live · ${v.engineStatus.toUpperCase()}',
-                              style: GoogleFonts.inter(
-                                  fontSize: 11, fontWeight: FontWeight.w400, color: colors.textSecondary)),
-                        ],
-                      ),
-                      // Driver Score badge
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: _scoreColor(driverScore).withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(rFull),
-                          border: Border.all(color: _scoreColor(driverScore).withValues(alpha: 0.4)),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Welcome, ${ApiService.activeUserName}',
+                                style: GoogleFonts.inter(
+                                    fontSize: 20, fontWeight: FontWeight.w700, color: colors.textPrimary)),
+                            Text(ApiService.activeVehicleDesc,
+                                style: GoogleFonts.inter(
+                                    fontSize: 13, fontWeight: FontWeight.w600, color: colors.textSecondary)),
+                            Text(v == null ? 'Connecting…' : 'Live · ${v.engineStatus.toUpperCase()}',
+                                style: GoogleFonts.inter(
+                                    fontSize: 11, fontWeight: FontWeight.w400, color: colors.textSecondary)),
+                          ],
                         ),
-                        child: Row(children: [
-                          Icon(Icons.shield_outlined, size: 14, color: _scoreColor(driverScore)),
-                          const SizedBox(width: 4),
-                          Text('${driverScore.toInt()}',
-                              style: GoogleFonts.inter(
-                                fontSize: 13, fontWeight: FontWeight.w700,
-                                color: _scoreColor(driverScore),
-                              )),
-                        ]),
                       ),
                     ],
                   ),
-
                   const SizedBox(height: 14),
 
                   // ── Service Advisor Alert ─────────────────────────────────
-                  GestureDetector(
+                  if (ref.watch(activeAlertProvider))
+                    GestureDetector(
                     onTap: () {
-                      // Switch to AI Chat tab (index 3)
-                      ref.read(homeNavIndexProvider.notifier).state = 3;
+                      // Switch to AI Chat tab (index 4)
+                      ref.read(homeNavIndexProvider.notifier).state = 4;
+                      ref.read(chatProvider.notifier).pushAIWarning(ref.read(alertComponentProvider) ?? 'Critical System');
                     },
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -158,7 +204,7 @@ class _DashboardLayout extends ConsumerWidget {
                         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Text('⚠️ Service Advisor Alert',
                               style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: kDanger)),
-                          Text('AI detected an issue · Tap to talk to service advisor',
+                          Text('AI detected an issue in ${ref.watch(alertComponentProvider) ?? 'vehicle subsystem'} · Tap to talk to service advisor',
                               style: GoogleFonts.inter(fontSize: 11, color: kDanger.withValues(alpha: 0.75))),
                         ])),
                         Icon(Icons.arrow_forward_ios, size: 13, color: kDanger),

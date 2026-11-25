@@ -4,7 +4,7 @@ import 'package:dio/dio.dart';
 /// Service to communicate with Ollama llama3:8b running at localhost:11434
 class OllamaService {
   // ── ngrok tunnel URL ──────────────────────────────────────────────────────
-  // 1. Run: ngrok http 11434
+  // 1. IMPORTANT: Run: ngrok http 8080 (NOT 11434)
   // 2. Copy the https URL (e.g. https://abc123.ngrok-free.app)
   // 3. Paste it below (no trailing slash)
   // 4. Hot-restart the app (Shift+R in flutter run terminal)
@@ -56,27 +56,19 @@ class OllamaService {
     }
   }
 
-  /// Stream a response token-by-token.
+  /// Stream a response token-by-token using the new FastAPI RAG Backend.
   Stream<String> chatStream({
     required String userMessage,
     required Map<String, dynamic> vehicleContext,
     List<Map<String, String>> history = const [],
   }) async* {
-    final systemPrompt = _buildSystemPrompt(vehicleContext);
-    final messages = [
-      {'role': 'system', 'content': systemPrompt},
-      ...history,
-      {'role': 'user', 'content': userMessage},
-    ];
-
     try {
       final response = await _dio.post<ResponseBody>(
-        '/api/chat',
+        '/api/chat/rag',
         data: json.encode({
-          'model': _model,
-          'messages': messages,
-          'stream': true,
-          'options': {'temperature': 0.7, 'num_predict': 256},
+          'userMessage': userMessage,
+          'vehicleContext': vehicleContext,
+          'history': history,
         }),
         options: Options(responseType: ResponseType.stream),
       );
@@ -94,7 +86,7 @@ class OllamaService {
         }
       }
     } catch (e) {
-      yield '\n\n[AI offline — ensure Ollama is running]';
+      yield '\n\n[API offline — ensure ngrok is pointing to port 8080 instead of 11434]';
     }
   }
 

@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/chat_message.dart';
+import '../services/api_service.dart';
 import '../services/ollama_service.dart';
 import 'vehicle_provider.dart';
 import 'booking_provider.dart';
@@ -10,16 +13,52 @@ final _ollama = OllamaService();
 class ChatNotifier extends StateNotifier<List<ChatMessage>> {
   final Ref _ref;
 
-  ChatNotifier(this._ref) : super([
-    ChatMessage(
-      id: 'init',
-      isAI: true,
-      text: "Hi! I'm AutoPredict AI. I've analysed your vehicle — your brake pads are at 2.1mm, which is critical. Want me to find you a service slot?",
-      timestamp: DateTime.now(),
-    ),
-  ]);
+  ChatNotifier(this._ref) : super([]);
 
   final List<Map<String, String>> _history = [];
+
+  Future<void> loadUserHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    final user = ApiService.activeUserName;
+
+    final historyString = prefs.getString('chat_history_$user');
+    final stateString = prefs.getString('chat_state_$user');
+
+    if (historyString != null && stateString != null) {
+      try {
+        final List h = json.decode(historyString);
+        _history.clear();
+        for (var e in h) {
+          _history.add(Map<String, String>.from(e as Map));
+        }
+
+        final List s = json.decode(stateString);
+        state = s.map((e) => ChatMessage.fromJson(e)).toList();
+        return;
+      } catch (e) {
+        print('Error parsing chat history: $e');
+      }
+    }
+
+    // Initialize fresh for new user
+    _history.clear();
+    state = [
+      ChatMessage(
+        id: 'init_${DateTime.now().millisecondsSinceEpoch}',
+        isAI: true,
+        text: "Hi $user! I'm AutoPredict AI. How can I help with your vehicle today?",
+        timestamp: DateTime.now(),
+      ),
+    ];
+    await _saveUserHistory();
+  }
+
+  Future<void> _saveUserHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    final user = ApiService.activeUserName;
+    await prefs.setString('chat_history_$user', json.encode(_history));
+    await prefs.setString('chat_state_$user', json.encode(state.map((m) => m.toJson()).toList()));
+  }
 
   Future<void> sendMessage(String text) async {
     if (text.trim().isEmpty) return;
@@ -48,6 +87,7 @@ class ChatNotifier extends StateNotifier<List<ChatMessage>> {
     final bookingDesc = hasBooking ? "${activeBookings.first['service_component']} at ${activeBookings.first['slot_time']}" : "None";
 
     final ctx = {
+      'id': ApiService.activeVehicleId,
       'speed': vehicle.speedMph,
       'rpm': vehicle.rpm,
       'coolantTemp': vehicle.coolantTempC,
@@ -119,6 +159,29 @@ class ChatNotifier extends StateNotifier<List<ChatMessage>> {
     ];
 
     _history.add({'role': 'assistant', 'content': cleanText});
+    await _saveUserHistory();
+  }
+
+  void pushAIWarning(String component) {
+    if (component.isEmpty) return;
+    
+    final warningText = "⚠️ CRITICAL ALERT: I have detected an imminent failure in your $component. I strongly advise you to stop driving and book a service appointment immediately. How can I assist you with this?";
+    
+    // Avoid sending duplicated warnings
+    if (_history.isNotEmpty && _history.last['content'] == warningText) return;
+
+    final aiId = '${DateTime.now().millisecondsSinceEpoch}_ai_warn';
+    state = [
+      ...state,
+      ChatMessage(
+        id: aiId,
+        isAI: true,
+        text: warningText,
+        timestamp: DateTime.now(),
+      ),
+    ];
+    _history.add({'role': 'assistant', 'content': warningText});
+    _saveUserHistory();
   }
 
   void clearChat() {
@@ -131,6 +194,7 @@ class ChatNotifier extends StateNotifier<List<ChatMessage>> {
         timestamp: DateTime.now(),
       ),
     ];
+    _saveUserHistory();
   }
 
   void clearAction(String messageId) {
@@ -145,6 +209,7 @@ class ChatNotifier extends StateNotifier<List<ChatMessage>> {
       }
       return m;
     }).toList();
+    _saveUserHistory();
   }
 
   void confirmBookingAction(String messageId, Map<String, dynamic> booking) {
@@ -161,6 +226,7 @@ class ChatNotifier extends StateNotifier<List<ChatMessage>> {
       }
       return m;
     }).toList();
+    _saveUserHistory();
   }
 }
 

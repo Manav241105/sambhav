@@ -1,11 +1,14 @@
 import 'package:dio/dio.dart';
 
-/// REST + data helpers for the FastAPI backend at localhost:8000
+/// REST + data helpers for the FastAPI backend at localhost:8080
 class ApiService {
-  // Use PC's LAN IP so physical device can reach the FastAPI backend.
-  // Emulator alternative: 'http://10.0.2.2:8000/api'
-  static const _base = 'http://192.168.0.199:8000/api';
-  static const _vehicleId = 'VEH001'; // default vehicle for the app
+  // Use ngrok tunnel URL for FastAPI backend
+  static const _base = 'https://discrepant-ungorged-adelaide.ngrok-free.dev/api';
+  static String activeVehicleId   = 'VIN123XYZ';
+  static String activeUserName    = 'Hitansh';
+  static String activeVehicleDesc = 'Mahindra Scorpio N Z8 (MH01CT3808)';
+  static String activeUserEmail   = 'hitansh@autopredict.ai';
+  static String activeNumberPlate = 'MH 01 CT 3808';
 
   final Dio _dio = Dio(BaseOptions(
     baseUrl: _base,
@@ -13,10 +16,19 @@ class ApiService {
     receiveTimeout: const Duration(seconds: 15),
   ));
 
+  // ── Simulation ───────────────────────────────────────────────────────────
+  Future<void> simulateDegradation({String component = 'battery'}) async {
+    try {
+      await _dio.post('/vehicles/$activeVehicleId/simulate', queryParameters: {'component': component});
+    } catch (e) {
+      print("Failed to trigger simulation: $e");
+    }
+  }
+
   // ── Vehicles ─────────────────────────────────────────────────────────────
   Future<Map<String, dynamic>> getVehicle([String? id]) async {
     try {
-      final r = await _dio.get('/vehicles/${id ?? _vehicleId}');
+      final r = await _dio.get('/vehicles/${id ?? activeVehicleId}');
       return r.data as Map<String, dynamic>;
     } catch (_) {
       return _mockVehicle();
@@ -29,6 +41,23 @@ class ApiService {
       return List<Map<String, dynamic>>.from(r.data as List);
     } catch (_) {
       return [_mockVehicle()];
+    }
+  }
+
+  /// Fetch vehicle+user profiles from the backend for mobile login.
+  /// Returns list of maps with vehicle_id, make, model, vin, number_plate,
+  /// customer_username, customer_email.
+  Future<List<Map<String, dynamic>>> getVehicleList() async {
+    try {
+      final r = await _dio.get('/vehicles/mobile');
+      return List<Map<String, dynamic>>.from(r.data as List);
+    } catch (_) {
+      // Fallback to hardcoded list when backend is unreachable
+      return [
+        {'vehicle_id': 'V-990-AB',   'make': 'Mahindra', 'model': 'XUV700 AX7L 7Str Diesel At AWD', 'year': 2023, 'vin': 'MH01BT4852',  'number_plate': 'MH 01 BT 4852',  'customer_username': 'Manav',   'customer_email': 'manav@autopredict.ai'},
+        {'vehicle_id': 'EV-100-XYZ', 'make': 'Mahindra', 'model': 'Thar LXT 4WD Diesel',            'year': 2022, 'vin': 'MH01AT9208',  'number_plate': 'MH 01 AT 9208',  'customer_username': 'Akshat',  'customer_email': 'akshat@autopredict.ai'},
+        {'vehicle_id': 'VIN123XYZ',  'make': 'Mahindra', 'model': 'Scorpio N Z8',                    'year': 2023, 'vin': 'MH01CT3808',  'number_plate': 'MH 01 CT 3808',  'customer_username': 'Hitansh', 'customer_email': 'hitansh@autopredict.ai'},
+      ];
     }
   }
 
@@ -204,7 +233,7 @@ class ApiService {
 
   // ── Fallback mocks (when backend offline) ─────────────────────────────────
   Map<String, dynamic> _mockVehicle() => {
-    'vehicle_id': _vehicleId,
+    'vehicle_id': activeVehicleId,
     'make': 'Toyota',
     'model': 'Camry',
     'year': 2021,
@@ -223,7 +252,7 @@ class ApiService {
   List<Map<String, dynamic>> _mockBookings() => [
     {
       'booking_id': 'BK20250317-0001',
-      'vehicle_id': _vehicleId,
+      'vehicle_id': activeVehicleId,
       'service_component': 'brake_pads',
       'slot_time': 'Tomorrow · 10:00 AM',
       'technician_name': 'Rajesh Kumar',

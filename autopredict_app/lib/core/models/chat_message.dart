@@ -26,4 +26,24 @@ class ChatMessage {
         timestamp: timestamp,
         isTyping: isTyping ?? this.isTyping,
       );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'isAI': isAI,
+        'text': text,
+        'actionType': actionType,
+        'actionData': actionData,
+        'timestamp': timestamp.toIso8601String(),
+        'isTyping': isTyping,
+      };
+
+  factory ChatMessage.fromJson(Map<String, dynamic> json) => ChatMessage(
+        id: json['id'] as String,
+        isAI: json['isAI'] as bool,
+        text: json['text'] as String,
+        actionType: json['actionType'] as String?,
+        actionData: json['actionData'] as Map<String, dynamic>?,
+        timestamp: DateTime.parse(json['timestamp'] as String),
+        isTyping: json['isTyping'] as bool? ?? false,
+      );
 }

@@ -20,6 +20,7 @@ from pydantic import BaseModel
 from app_state import app_state, DashboardEvent
 from data_generator import VehicleDataGenerator
 from manufacturing_agent import ManufacturingAgent
+from rag_service import rag_service
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Router
@@ -49,13 +50,32 @@ class LoginResponse(BaseModel):
 # ──────────────────────────────────────────────────────────────────────────────
 # Seed helpers — populate app_state with mock vehicles if empty
 # ──────────────────────────────────────────────────────────────────────────────
-_MOCK_VEHICLE_IDS = [f"VEH{str(i).zfill(3)}" for i in range(1, 11)]
-_SCENARIOS = ["normal", "normal", "normal", "normal", "warning", "warning", "warning", "critical", "critical", "normal"]
-_PRIORITY_MAP = {"normal": "P3", "warning": "P2", "critical": "P0"}
+_MOCK_VEHICLE_IDS = ["VIN123XYZ", "V-990-AB", "EV-100-XYZ"] + [f"VEH{str(i).zfill(3)}" for i in range(1, 11)]
+_SCENARIOS = ["normal"] * len(_MOCK_VEHICLE_IDS)
+_PRIORITY_MAP = {"normal": "P3"}
+
+# Real profiles for the three demo vehicles used by the Flutter mobile app
+_KNOWN_PROFILES = {
+    "V-990-AB": {
+        "make": "Mahindra", "model": "XUV700 AX7L 7Str Diesel At AWD", "year": 2023,
+        "vin": "MH01BT4852", "number_plate": "MH 01 BT 4852",
+        "customer_username": "Manav", "customer_email": "manav@autopredict.ai",
+    },
+    "EV-100-XYZ": {
+        "make": "Mahindra", "model": "Thar LXT 4WD Diesel", "year": 2022,
+        "vin": "MH01AT9208", "number_plate": "MH 01 AT 9208",
+        "customer_username": "Akshat", "customer_email": "akshat@autopredict.ai",
+    },
+    "VIN123XYZ": {
+        "make": "Mahindra", "model": "Scorpio N Z8", "year": 2023,
+        "vin": "MH01CT3808", "number_plate": "MH 01 CT 3808",
+        "customer_username": "Hitansh", "customer_email": "hitansh@autopredict.ai",
+    },
+}
 
 
 def _seed_mock_vehicles():
-    """Populate app_state with 10 mock vehicles if none exist yet."""
+    """Populate app_state with mock vehicles if none exist yet."""
     if app_state.vehicles:
         return
 
@@ -65,16 +85,18 @@ def _seed_mock_vehicles():
         customer = _data_gen.generate_customer_profile(master["customer_id"])
         history = _data_gen.generate_maintenance_history(vid)
 
+        # Override with real profile for the three known demo vehicles
+        if vid in _KNOWN_PROFILES:
+            master.update(_KNOWN_PROFILES[vid])
+
         priority = _PRIORITY_MAP.get(scenario, "P3")
-        health_score = {"P0": random.uniform(0.15, 0.35),
-                        "P1": random.uniform(0.35, 0.55),
-                        "P2": random.uniform(0.55, 0.75),
-                        "P3": random.uniform(0.80, 0.98)}[priority]
+        health_score = random.uniform(0.85, 0.98)
 
         failure_prob = round(1 - health_score, 2)
 
         merged = {
             **master,
+            "vehicle_id": vid,
             "telematics": telem,
             "customer": customer,
             "maintenance_history": history,
@@ -83,56 +105,22 @@ def _seed_mock_vehicles():
             "health_score": round(health_score, 2),
             "failure_probability": failure_prob,
             "diagnosis": {
-                "status": "completed" if scenario != "normal" else "healthy",
+                "status": "healthy",
                 "severity": scenario,
-                "predicted_component": random.choice(["brake_pads", "battery", "coolant_system", "tires"]) if scenario != "normal" else None,
-                "rul_days": random.randint(5, 30) if scenario != "normal" else None,
-                "confidence": round(random.uniform(0.7, 0.95), 2),
+                "predicted_component": None,
+                "rul_days": None,
+                "confidence": round(random.uniform(0.85, 0.99), 2),
             },
             "workflow_state": "completed",
         }
 
         app_state.upsert_vehicle(vid, merged)
 
-        # Fire alerts for critical vehicles
-        if priority in ("P0", "P1"):
-            app_state.fire_alert({
-                "vehicle_id": vid,
-                "priority": priority,
-                "message": f"{master['make']} {master['model']} — {scenario} condition detected",
-                "component": merged["diagnosis"]["predicted_component"],
-            })
+        # Clean initialization: no initial alerts
 
 
 def _seed_mock_bookings():
-    """Populate app_state with mock bookings if none exist."""
-    if app_state.bookings:
-        return
-
-    techs = ["Alice Rodriguez", "Bob Chen", "Carlos Diaz", "Diana Kim"]
-    bays = ["BAY-1", "BAY-2", "BAY-3", "BAY-4"]
-    components = ["brake_pads", "battery", "coolant_system", "tires"]
-
-    for i in range(6):
-        slot = datetime.now().replace(hour=9, minute=0, second=0) + timedelta(hours=i * 2)
-        vid = random.choice(_MOCK_VEHICLE_IDS)
-        vehicle = app_state.get_vehicle(vid) or {}
-
-        app_state.add_booking({
-            "booking_id": f"BK{datetime.now().strftime('%Y%m%d')}-{i:04d}",
-            "vehicle_id": vid,
-            "customer_id": vehicle.get("customer_id", f"CUST{i:03d}"),
-            "customer_name": vehicle.get("customer", {}).get("name", "N/A"),
-            "slot_time": slot.strftime("%A, %d %B %Y at %I:%M %p"),
-            "slot_time_iso": slot.isoformat(),
-            "technician_name": techs[i % len(techs)],
-            "bay": bays[i % len(bays)],
-            "service_component": components[i % len(components)],
-            "service_duration_hours": round(random.uniform(1.0, 3.0), 1),
-            "priority": vehicle.get("priority", "P3"),
-            "status": "CONFIRMED",
-        })
-
+    pass
 
 def _seed_mock_conversations():
     """Populate app_state with mock conversation turns."""
@@ -173,8 +161,6 @@ def seed_all():
     _seed_mock_vehicles()
     _seed_mock_bookings()
     _seed_mock_conversations()
-
-
 # ──────────────────────────────────────────────────────────────────────────────
 # AUTH
 # ──────────────────────────────────────────────────────────────────────────────
@@ -219,6 +205,21 @@ async def get_vehicle(vehicle_id: str):
     return v
 
 
+@api_router.post("/vehicles/{vehicle_id}/simulate")
+async def start_vehicle_simulation(vehicle_id: str, component: str = ""):
+    """Starts the LSTM-driven live degradation simulation."""
+    if not app_state.get_vehicle(vehicle_id):
+        raise HTTPException(404, detail="Vehicle not found")
+    
+    from lstm_simulation import simulation_engine
+    import asyncio
+    
+    # Launch simulation in background
+    asyncio.create_task(simulation_engine.start_degradation_simulation(vehicle_id, component=component))
+    
+    return {"status": "success", "message": f"Simulation started for {vehicle_id} on {component}"}
+
+
 @api_router.get("/vehicles/{vehicle_id}/manufacturing")
 async def get_vehicle_manufacturing(vehicle_id: str):
     """Return DTC codes + recall data for a vehicle."""
@@ -236,6 +237,36 @@ async def get_vehicle_manufacturing(vehicle_id: str):
     except Exception as e:
         return {"vehicle_id": vehicle_id, "dtc_codes": [], "recalls": [], "error": str(e)}
 
+
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# MOBILE APP — Vehicles endpoint (returns user profile fields)
+# ──────────────────────────────────────────────────────────────────────────────
+@api_router.get("/vehicles/mobile")
+async def list_vehicles_mobile():
+    """
+    Returns a stripped-down vehicle list for the Flutter mobile login screen.
+    Each entry includes: vehicle_id, make, model, year, vin, number_plate,
+    customer_username, customer_email.
+    Only vehicles that have a customer_username are returned (i.e. the real ones).
+    """
+    result = []
+    for v in app_state.get_all_vehicles():
+        username = v.get("customer_username") or v.get("customer", {}).get("name")
+        if not username:
+            continue
+        result.append({
+            "vehicle_id":        v.get("vehicle_id"),
+            "make":              v.get("make"),
+            "model":             v.get("model"),
+            "year":              v.get("year"),
+            "vin":               v.get("vin"),
+            "number_plate":      v.get("number_plate"),
+            "customer_username": username,
+            "customer_email":    v.get("customer_email"),
+        })
+    return result
 
 # ──────────────────────────────────────────────────────────────────────────────
 # BOOKINGS
@@ -470,6 +501,96 @@ async def trigger_diagnosis(vehicle_id: str):
         return {"vehicle_id": vehicle_id, "diagnosis": result}
     except Exception as e:
         raise HTTPException(500, f"Diagnosis failed: {str(e)}")
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# AI CHAT RAG ENDPOINT (Phase 2)
+# ──────────────────────────────────────────────────────────────────────────────
+from fastapi.responses import StreamingResponse
+import httpx
+
+class RagChatRequest(BaseModel):
+    userMessage: str
+    vehicleContext: dict = {}
+    history: list = []
+
+@api_router.post("/chat/rag")
+async def chat_rag(body: RagChatRequest):
+    """
+    RAG-enabled chat endpoint. Queries ChromaDB for context, builds the prompt, 
+    and streams the response from local Ollama.
+    """
+    # 0. Override Context from Live AppState
+    if body.vehicleContext.get('id'):
+        v = app_state.get_vehicle(body.vehicleContext.get('id'))
+        if v:
+            body.vehicleContext = {
+                'speed': v.get('telematics', {}).get('speed_kmh', body.vehicleContext.get('speed', 0)),
+                'rpm': v.get('telematics', {}).get('engine_rpm', body.vehicleContext.get('rpm', 0)),
+                'coolantTemp': v.get('telematics', {}).get('coolant_temp_c', body.vehicleContext.get('coolantTemp', 0)),
+                'voltage': v.get('telematics', {}).get('battery_voltage_v', body.vehicleContext.get('voltage', 12.6)),
+                'engineStatus': v.get('telematics', {}).get('engine_status', body.vehicleContext.get('engineStatus', 'idle')),
+                'dtcCodes': v.get('active_dtcs', []),
+                'tyrePressure': v.get('telematics', {}).get('tire_pressure_psi', {}).get('fl', 31.5),
+                'activeBooking': body.vehicleContext.get('activeBooking', 'None'),
+                'diagnosis_status': v.get('diagnosis', {}).get('status', 'healthy'),
+                'diagnosis_severity': v.get('diagnosis', {}).get('severity', 'normal'),
+                'failing_component': v.get('diagnosis', {}).get('predicted_component', 'none'),
+            }
+
+    # 1. Retrieve Context from Chroma
+    docs_context = rag_service.get_context(body.userMessage)
+    
+    # 2. Build the new System Prompt
+    system_prompt = f"""You are AutoPredict AI, an expert vehicle diagnostics assistant.
+You help drivers understand their vehicle health, diagnose issues, and book service appointments.
+
+CURRENT VEHICLE SENSOR & DIAGNOSTIC DATA:
+- Diagnosis Severity: {body.vehicleContext.get('diagnosis_severity', 'normal')}
+- Failing Component: {body.vehicleContext.get('failing_component', 'none')}
+- Battery Voltage: {body.vehicleContext.get('voltage', 12.6)}V
+- Speed: {body.vehicleContext.get('speed', 0)} mph
+- RPM: {body.vehicleContext.get('rpm', 0)}
+- Coolant Temp: {body.vehicleContext.get('coolantTemp', 0)}°C
+- Fuel Level: {body.vehicleContext.get('fuel', 0)}%
+- Engine Status: {body.vehicleContext.get('engineStatus', 'idle')}
+- DTC Codes: {', '.join(body.vehicleContext.get('dtcCodes', [])) if isinstance(body.vehicleContext.get('dtcCodes', []), list) else 'None'}
+- Tires: FL {body.vehicleContext.get('tyrePressure', 31.5)} PSI
+- ACTIVE BOOKINGS: {body.vehicleContext.get('activeBooking', 'None')}
+
+OFFICIAL MANUALS & TSB CONTEXT (Use this to answer factual queries):
+{docs_context}
+
+Keep responses concise (2-3 sentences max). If the user wants to book a service, 
+end your response with ACTION:SHOW_BOOKING. If they already have an active booking, DO NOT show the booking action again, instead remind them of their appointment.
+"""
+
+    messages = [{"role": "system", "content": system_prompt}] + body.history + [{"role": "user", "content": body.userMessage}]
+
+    async def ollama_streamer():
+        async with httpx.AsyncClient() as client:
+            try:
+                # Pass the stream seamlessly from Ollama to the client
+                async with client.stream(
+                    "POST", 
+                    "http://127.0.0.1:11434/api/chat", 
+                    json={
+                        "model": "llama3:8b",
+                        "messages": messages,
+                        "stream": True,
+                        "keep_alive": "24h",
+                        "options": {"temperature": 0.7, "num_predict": 256}
+                    },
+                    timeout=120.0
+                ) as response:
+                    async for chunk in response.aiter_bytes():
+                        yield chunk
+            except Exception as e:
+                # If Ollama fails, yield a valid JSON simulating Ollama's format
+                err = json.dumps({"model":"llama3:8b","message":{"role":"assistant","content":f"[RAG API Error: {str(e)}]\n"},"done":True}) + "\n"
+                yield err.encode('utf-8')
+
+    return StreamingResponse(ollama_streamer(), media_type="application/x-ndjson")
 
 
 # ──────────────────────────────────────────────────────────────────────────────

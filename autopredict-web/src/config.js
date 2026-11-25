@@ -9,5 +9,5 @@
  *   API_BASE = 'http://192.168.0.199:8000'
  *   WS_BASE  = 'ws://192.168.0.199:8000'
  */
-export const API_BASE = 'http://localhost:8000';
-export const WS_BASE  = 'ws://localhost:8000';
+export const API_BASE = 'http://localhost:8080';
+export const WS_BASE  = 'ws://localhost:8080';

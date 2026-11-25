@@ -1,0 +1,25 @@
+version: '3.8'
+
+services:
+  # Relational Database + Time-Series Database
+  timescaledb:
+    image: timescale/timescaledb:latest-pg14
+    container_name: autopredict_db
+    environment:
+      POSTGRES_DB: autopredict
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: password123
+    ports:
+      - "5433:5432"
+    volumes:
+      - timescaledb_data:/var/lib/postgresql/data
+
+  # In-Memory Cache and Message Broker
+  redis:
+    image: redis:alpine
+    container_name: autopredict_redis
+    ports:
+      - "6379:6379"
+
+volumes:
+  timescaledb_data:
